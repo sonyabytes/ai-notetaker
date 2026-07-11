@@ -82,6 +82,21 @@ final class CaptureController: ObservableObject {
                     Task { @MainActor [weak self] in self?.systemLevel = level }
                 }
             }
+            // SCStream can die mid-call (display change, permission revoked).
+            // The delegate fires on ScreenCaptureKit's queue, so hop to the
+            // main actor; the guard makes this a no-op after a normal stop().
+            capture.onStopped = { [weak self] error in
+                Task { @MainActor [weak self] in
+                    guard let self, self.isRecording, self.systemCapture != nil else { return }
+                    self.systemCapture = nil
+                    self.systemTranscriber?.stop()
+                    self.systemTranscriber = nil
+                    self.systemPartial = ""
+                    self.systemLevel = 0
+                    let detail = error.map { ": \($0.localizedDescription)" } ?? ""
+                    self.statusMessage = "System audio stopped\(detail). Recording microphone only."
+                }
+            }
             do {
                 try await capture.start()
                 sys.start()

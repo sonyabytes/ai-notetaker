@@ -63,9 +63,16 @@ bunx convex dev      # one-time: log in, provision a dev deployment, generate co
 bunx convex deploy   # push to production
 ```
 
-Then paste the deployment URL (`https://<deployment>.convex.cloud`) into *Settings → Storage*.
+Then provision the shared-secret token the functions require (they **fail closed** — until `AUTH_TOKEN` is set, the deployment rejects all calls):
 
-> ⚠️ The bundled Convex functions are public and unauthenticated — anyone with the deployment URL can read/write sessions. Add auth (e.g. Convex Auth + a bearer token checked via `ctx.auth.getUserIdentity()`) before pointing real customers at a shared instance.
+```sh
+bunx convex env set AUTH_TOKEN "$(openssl rand -hex 32)"          # dev deployment
+bunx convex env set AUTH_TOKEN --prod "$(openssl rand -hex 32)"   # production
+```
+
+Finally paste the deployment URL (`https://<deployment>.convex.cloud`) and the same token into *Settings → Storage*. The token is stored in the macOS Keychain. To rotate it, run `env set` again and paste the new value.
+
+> Note: the token is a single shared secret suited to a personal, single-user deployment (it also appears as a function argument in the Convex dashboard's function logs). For a multi-user or customer-facing instance, replace it with real auth (`ctx.auth.getUserIdentity()` + a JWT provider).
 
 ## Architecture
 
@@ -92,4 +99,5 @@ convex/                           Convex schema + session functions (deployed by
 
 - Speaker separation is two-way only (*Me* vs *Them*) — individual remote speakers aren't diarized.
 - On-device speech recognition quality depends on the language models installed with macOS; English works best.
-- API keys are stored in app preferences, not the Keychain, and the Convex backend ships without auth — both fine for personal use, both should be hardened before distribution.
+- The Convex backend is protected by a single shared-secret token (`AUTH_TOKEN`), which is right-sized for one user syncing their own notes but is not real multi-user auth — swap in `ctx.auth.getUserIdentity()` + a JWT provider before pointing customers at a shared instance.
+- API keys and the Convex token live in the macOS Keychain. Dev builds are ad-hoc signed (`swift run` / `Scripts/make-app.sh`), so macOS may re-prompt for Keychain access after a rebuild — a stable signing identity fixes that.

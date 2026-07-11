@@ -74,6 +74,8 @@ struct LocalJSONStore: SessionStoreBackend {
 /// in this repo under convex/ — see README for deploy instructions.
 struct ConvexStore: SessionStoreBackend {
     let baseURL: URL
+    /// Shared secret checked by every function in convex/ (AUTH_TOKEN env var).
+    let authToken: String
     let displayName = "Convex"
 
     func loadSessions() async throws -> [Session] {
@@ -94,6 +96,8 @@ struct ConvexStore: SessionStoreBackend {
     }
 
     private func call(endpoint: String, path: String, args: [String: Any]) async throws -> Any {
+        var args = args
+        args["authToken"] = authToken
         var request = URLRequest(url: baseURL.appendingPathComponent("api/\(endpoint)"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -131,11 +135,11 @@ final class SessionStore: ObservableObject {
     /// Picks the backend from settings. Convex is the default, but until a
     /// deployment URL is configured the app falls back to local JSON so it
     /// works out of the box (and stays fully local).
-    func configure(with storage: StorageSettings) {
+    func configure(with storage: StorageSettings, convexAuthToken: String) {
         if storage.backend == .convex,
            let url = URL(string: storage.convexDeploymentURL.trimmingCharacters(in: .whitespaces)),
            url.scheme?.hasPrefix("http") == true {
-            backend = ConvexStore(baseURL: url)
+            backend = ConvexStore(baseURL: url, authToken: convexAuthToken)
         } else {
             backend = LocalJSONStore()
         }

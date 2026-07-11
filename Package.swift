@@ -19,6 +19,11 @@ let package = Package(
                     "-Xlinker", "Support/Info.plist",
                 ])
             ]
-        )
+        ),
+        .testTarget(
+            name: "AINotetakerTests",
+            dependencies: ["AINotetaker"],
+            path: "Tests/AINotetakerTests"
+        ),
     ]
 )

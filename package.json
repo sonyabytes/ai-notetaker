@@ -3,9 +3,20 @@
   "private": true,
   "scripts": {
     "dev": "convex dev",
-    "deploy": "convex deploy"
+    "deploy": "convex deploy",
+    "codegen": "convex codegen --typecheck disable",
+    "lint": "oxlint convex",
+    "typecheck": "tsc -p convex",
+    "test": "vitest run"
   },
   "dependencies": {
-    "convex": "^1.25.0"
+    "convex": "^1.42.1"
+  },
+  "devDependencies": {
+    "@edge-runtime/vm": "^5.0.0",
+    "convex-test": "^0.0.54",
+    "oxlint": "^1.73.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
   }
 }

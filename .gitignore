@@ -7,7 +7,9 @@ build/
 
 # Convex / JS
 node_modules/
-convex/_generated/
+# convex/_generated is committed on purpose: `convex codegen` needs a
+# deployment once convex.config.ts exists, so CI can't regenerate it.
+.convex/
 *.log
 .env
 .env.local

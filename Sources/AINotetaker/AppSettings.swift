@@ -16,8 +16,6 @@ enum LLMProvider: String, Codable, CaseIterable, Identifiable {
         case .ollama: return "Ollama (local)"
         }
     }
-
-    var isLocal: Bool { self == .ollama }
 }
 
 /// Which provider+model an AI feature is routed to.
@@ -52,14 +50,23 @@ struct StorageSettings: Codable, Hashable {
 // MARK: - Settings
 
 struct SettingsData: Codable, Hashable {
+    // Secrets: live in memory for the UI and are persisted to the Keychain by
+    // AppSettings. The CodingKeys below deliberately exclude them so they can
+    // never end up in the UserDefaults blob.
     var anthropicAPIKey: String = ""
-    var openAIBaseURL: String = "http://localhost:8080/v1"
     var openAIAPIKey: String = ""
+    var convexAuthToken: String = ""
+
+    var openAIBaseURL: String = "http://localhost:8080/v1"
     var ollamaBaseURL: String = "http://localhost:11434"
     /// feature → model mapping: every AI feature is independently routable.
     var routes: [String: ModelRoute] = SettingsData.defaultRoutes
     var storage: StorageSettings = StorageSettings()
     var captureSystemAudio: Bool = true
+
+    private enum CodingKeys: String, CodingKey {
+        case openAIBaseURL, ollamaBaseURL, routes, storage, captureSystemAudio
+    }
 
     static let defaultRoutes: [String: ModelRoute] = [
         AIFeature.summary.rawValue: ModelRoute(provider: .anthropic, model: "claude-opus-4-8"),
@@ -69,7 +76,9 @@ struct SettingsData: Codable, Hashable {
     ]
 
     func route(for feature: AIFeature) -> ModelRoute {
-        routes[feature.rawValue] ?? SettingsData.defaultRoutes[feature.rawValue]!
+        routes[feature.rawValue]
+            ?? SettingsData.defaultRoutes[feature.rawValue]
+            ?? ModelRoute(provider: .anthropic, model: "claude-opus-4-8")
     }
 }
 
@@ -81,18 +90,56 @@ final class AppSettings: ObservableObject {
 
     private static let defaultsKey = "ai-notetaker.settings"
 
+    private enum SecretAccount {
+        static let anthropic = "anthropicAPIKey"
+        static let openAI = "openAIAPIKey"
+        static let convexToken = "convexAuthToken"
+    }
+
+    /// Last secrets written, to skip redundant Keychain writes on every keystroke.
+    private var persistedSecrets: (String, String, String) = ("", "", "")
+
     init() {
-        if let raw = UserDefaults.standard.data(forKey: Self.defaultsKey),
-           let decoded = try? JSONDecoder().decode(SettingsData.self, from: raw) {
-            data = decoded
-        } else {
-            data = SettingsData()
-        }
+        let raw = UserDefaults.standard.data(forKey: Self.defaultsKey)
+        var loaded = raw.flatMap { try? JSONDecoder().decode(SettingsData.self, from: $0) }
+            ?? SettingsData()
+        Self.migrateSecretsFromDefaults(raw)
+        loaded.anthropicAPIKey = KeychainHelper.read(SecretAccount.anthropic) ?? ""
+        loaded.openAIAPIKey = KeychainHelper.read(SecretAccount.openAI) ?? ""
+        loaded.convexAuthToken = KeychainHelper.read(SecretAccount.convexToken) ?? ""
+        persistedSecrets = (loaded.anthropicAPIKey, loaded.openAIAPIKey, loaded.convexAuthToken)
+        data = loaded
+        // Rewrite the blob immediately: purges any legacy plaintext secrets,
+        // since CodingKeys now excludes the secret fields.
+        save()
     }
 
     private func save() {
         if let raw = try? JSONEncoder().encode(data) {
             UserDefaults.standard.set(raw, forKey: Self.defaultsKey)
+        }
+        let current = (data.anthropicAPIKey, data.openAIAPIKey, data.convexAuthToken)
+        guard current != persistedSecrets else { return }
+        KeychainHelper.write(current.0, account: SecretAccount.anthropic)
+        KeychainHelper.write(current.1, account: SecretAccount.openAI)
+        KeychainHelper.write(current.2, account: SecretAccount.convexToken)
+        persistedSecrets = current
+    }
+
+    /// One-time migration: pull plaintext keys out of the pre-Keychain
+    /// UserDefaults blob. Only fills empty Keychain slots so a re-run can never
+    /// clobber newer values; the caller's save() then rewrites the blob without
+    /// the secret fields. The legacy JSON key names equal the account names,
+    /// which is why `json[account]` works.
+    private static func migrateSecretsFromDefaults(_ raw: Data?) {
+        guard let raw,
+              let json = try? JSONSerialization.jsonObject(with: raw) as? [String: Any]
+        else { return }
+        for account in [SecretAccount.anthropic, SecretAccount.openAI] {
+            if KeychainHelper.read(account) == nil,
+               let legacy = json[account] as? String, !legacy.isEmpty {
+                KeychainHelper.write(legacy, account: account)
+            }
         }
     }
 }

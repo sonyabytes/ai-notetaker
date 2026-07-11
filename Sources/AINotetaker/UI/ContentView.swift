@@ -18,11 +18,20 @@ struct ContentView: View {
             SettingsView()
         }
         .task {
-            store.configure(with: settings.data.storage)
+            reconfigureStore()
         }
-        .onChange(of: settings.data.storage) { _, newValue in
-            store.configure(with: newValue)
+        .onChange(of: settings.data.storage) { _, _ in
+            reconfigureStore()
         }
+        .onChange(of: settings.data.convexAuthToken) { _, _ in
+            reconfigureStore()
+        }
+    }
+
+    // Fires per keystroke while typing the token in Settings — harmless, it
+    // just swaps a struct and reloads; a paste is the normal flow.
+    private func reconfigureStore() {
+        store.configure(with: settings.data.storage, convexAuthToken: settings.data.convexAuthToken)
     }
 
     private var sidebar: some View {
